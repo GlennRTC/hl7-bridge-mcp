@@ -10,6 +10,8 @@ export interface TransformCtx {
 /** Devuelve el valor a escribir, o un objeto a fusionar en la raíz del recurso cuando `to: "."`. */
 export type Transform = (raw: string, ctx: TransformCtx) => unknown;
 
+const HL7_NUMBER = /^[+-]?(\d+(\.\d*)?|\.\d+)$/;
+
 const comp = (seg: Segment | undefined, field: number, component = 1): string =>
   seg?.fields[field - 1]?.repetitions[0]?.components[component - 1]?.subcomponents[0] ?? '';
 
@@ -120,7 +122,13 @@ export const transforms: Record<string, Transform> = {
     const type = comp(segment, 2);
     switch (type) {
       case 'NM': {
-        const quantity: fhir4.Quantity = { value: Number(raw) };
+        // Number() alone turns ">100" into NaN (serialized as null) and " " into 0: only the HL7 NM
+        // form (optional sign, digits, optional decimal point) is converted, anything else is rejected.
+        const value = Number(raw);
+        if (!HL7_NUMBER.test(raw) || !Number.isFinite(value)) {
+          throw new Hl7BridgeError('MAP_TRANSFORM', 'OBX-5', `"${raw}" no es un número HL7 válido para OBX-2 = NM ([+|-]dígitos[.dígitos]); no se convierte.`);
+        }
+        const quantity: fhir4.Quantity = { value };
         const unit = comp(segment, 6);
         if (unit) quantity.unit = unit;
         return { valueQuantity: quantity };

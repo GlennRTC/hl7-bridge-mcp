@@ -286,3 +286,22 @@ test('loadMaps lee directorios con espacios', () => {
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+const numericObx = () => {
+  const msg = parseHl7v2('MSH|^~\\&|A|B|||20260101||ORU^R01|1|P|2.5\rOBX|1|NM|C^D||0|mg/dL|||||F');
+  return { segment: msg.segments[1]!, message: msg };
+};
+
+test('obx_value_by_obx2: NM rejects values that are not HL7 numbers → MAP_TRANSFORM', () => {
+  for (const raw of ['>100', '<5', '5,2', 'NEG', ' ', ' 95', '0x1A', '1e3', 'Infinity', '.', '9'.repeat(400)]) {
+    expect(() => transforms['obx_value_by_obx2']!(raw, numericObx()), JSON.stringify(raw)).toThrowError(
+      expect.objectContaining({ code: 'MAP_TRANSFORM', location: 'OBX-5' }),
+    );
+  }
+});
+
+test('obx_value_by_obx2: NM keeps signed and decimal HL7 numbers', () => {
+  for (const [raw, value] of [['95', 95], ['-3.5', -3.5], ['+7', 7], ['.5', 0.5], ['5.', 5], ['007', 7]] as const) {
+    expect(transforms['obx_value_by_obx2']!(raw, numericObx()), raw).toEqual({ valueQuantity: { value, unit: 'mg/dL' } });
+  }
+});
